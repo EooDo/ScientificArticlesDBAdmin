@@ -1,82 +1,90 @@
-using System.Data;
+﻿using System.Data;
 
 namespace ScientificArticlesDBAdmin;
 
 public partial class MainForm : Form
 {
+    private readonly TextBox valueBox = new TextBox();
+    private readonly TextBox firstNameBox = new TextBox();
+    private readonly TextBox lastNameBox = new TextBox();
+    private readonly ComboBox degreeBox = new ComboBox();
+    private readonly ComboBox positionBox = new ComboBox();
+    private readonly TextBox titleBox = new TextBox();
+    private readonly DateTimePicker dateBox = new DateTimePicker();
+    private readonly NumericUpDown ratingBox = new NumericUpDown();
+    private readonly ComboBox journalBox = new ComboBox();
+    private readonly CheckedListBox authorsBox = new CheckedListBox();
+    private readonly CheckedListBox fieldsBox = new CheckedListBox();
+    private readonly Button saveButton = new Button();
+    private readonly TableLayoutPanel panel = new TableLayoutPanel();
+
     public MainForm()
     {
         InitializeComponent();
-        InitializeCustomLogic();
-    }
-
-    private void InitializeCustomLogic()
-    {
-        Text = "Рабочее место администратора БД научных статей";
         StartPosition = FormStartPosition.CenterScreen;
-
-        queryDateFromPicker.Value = new DateTime(DateTime.Now.Year - 2, 1, 1);
+        queryDateFromPicker.Value = new DateTime(2022, 1, 1);
         queryDateToPicker.Value = DateTime.Today;
-
-        entityComboBox.Items.AddRange(new object[]
-        {
-            "Журнал",
-            "Научная область",
-            "Ученое звание",
-            "Должность",
-            "Автор",
-            "Статья"
-        });
-
-        entityComboBox.SelectedIndexChanged += (_, _) => BuildInputForm();
-        entityComboBox.SelectedIndex = 0;
-
-        createDbButton.Click += (_, _) => CreateDatabaseAndLoad();
-        refreshButton.Click += (_, _) => LoadArticles();
-        applyFiltersButton.Click += (_, _) => LoadArticles();
-        resetFiltersButton.Click += (_, _) => ResetFilters();
-
-        articlesByAuthorButton.Click += (_, _) => ExecuteQuery(() => DatabaseHelper.QueryArticlesByAuthorPeriod(
-            queryAuthorTextBox.Text.Trim(),
-            queryDateFromPicker.Value.Date,
-            queryDateToPicker.Value.Date));
-
-        coauthorsButton.Click += (_, _) => ExecuteQuery(() => DatabaseHelper.QueryCoauthorsByAuthorPeriod(
-            queryAuthorTextBox.Text.Trim(),
-            queryDateFromPicker.Value.Date,
-            queryDateToPicker.Value.Date));
-
-        topArticlesButton.Click += (_, _) => ExecuteQuery(() => DatabaseHelper.QueryTopArticlesByField(
-            queryFieldTextBox.Text.Trim(),
-            (int)topNUpDown.Value));
-
-        countArticlesButton.Click += (_, _) => ExecuteQuery(() => DatabaseHelper.QueryArticleCountByFieldJournalPeriod(
-            queryFieldTextBox.Text.Trim(),
-            queryJournalTextBox.Text.Trim(),
-            queryDateFromPicker.Value.Date,
-            queryDateToPicker.Value.Date));
-
         ConfigureGrid(articlesGridView);
         ConfigureGrid(queryGridView);
+        panel.Dock = DockStyle.Top;
+        panel.AutoSize = true;
+        panel.Padding = new Padding(15);
+        panel.ColumnCount = 2;
+        inputPanel.Controls.Add(panel);
+        saveButton.Text = "Сохранить";
+        saveButton.AutoSize = true;
+        saveButton.Click += Save_Click;
+
+        entityComboBox.Items.Add("Журнал");
+        entityComboBox.Items.Add("Научная область");
+        entityComboBox.Items.Add("Ученое звание");
+        entityComboBox.Items.Add("Должность");
+        entityComboBox.Items.Add("Автор");
+        entityComboBox.Items.Add("Статья");
+        entityComboBox.SelectedIndexChanged += EntityChanged;
+        createDbButton.Click += Restore_Click;
+        refreshButton.Click += Refresh_Click;
+        applyFiltersButton.Click += Refresh_Click;
+        resetFiltersButton.Click += Reset_Click;
+        articlesByAuthorButton.Click += Query_Click;
+        coauthorsButton.Click += Query_Click;
+        topArticlesButton.Click += Query_Click;
+        countArticlesButton.Click += Query_Click;
+
+        FileInfo file = new FileInfo(AppData.DatabasePath);
+        if (!file.Exists || file.Length == 0)
+            DatabaseHelper.CreateDatabase();
+
+        entityComboBox.SelectedIndex = 0;
         LoadArticles();
     }
 
-    private void CreateDatabaseAndLoad()
+    private void Restore_Click(object? sender, EventArgs e)
     {
+        string warning = "Все текущие записи будут заменены примерами. Продолжить?";
+        if (MessageBox.Show(warning, "Восстановление базы", MessageBoxButtons.YesNo,
+            MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
         try
         {
-            DatabaseHelper.CreateDatabaseWithFakeData();
-            BuildInputForm();
-            LoadArticles();
-            MessageBox.Show("База данных создана и тестовые данные успешно загружены.", "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            DatabaseHelper.CreateDatabase();
+            queryGridView.DataSource = null;
+            ShowFields();
+            Reset_Click(sender, e);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "Не удалось восстановить базу");
         }
     }
 
-    private void ResetFilters()
+    private void Refresh_Click(object? sender, EventArgs e)
+    {
+        LoadArticles();
+    }
+
+    private void Reset_Click(object? sender, EventArgs e)
     {
         filterAuthorTextBox.Clear();
         filterAcademicTitleTextBox.Clear();
@@ -86,284 +94,244 @@ public partial class MainForm : Form
         LoadArticles();
     }
 
-    private void BuildInputForm()
-    {
-        inputPanel.Controls.Clear();
-        var entity = entityComboBox.SelectedItem?.ToString() ?? string.Empty;
-
-        Control content = entity switch
-        {
-            "Журнал" => BuildSingleTextEntityForm("Название журнала", DatabaseHelper.AddJournal),
-            "Научная область" => BuildSingleTextEntityForm("Название научной области", DatabaseHelper.AddScienceField),
-            "Ученое звание" => BuildSingleTextEntityForm("Название ученого звания", DatabaseHelper.AddAcademicTitle),
-            "Должность" => BuildSingleTextEntityForm("Название должности", DatabaseHelper.AddPosition),
-            "Автор" => BuildAuthorForm(),
-            "Статья" => BuildArticleForm(),
-            _ => new Label { Text = "Выберите сущность.", Dock = DockStyle.Top, AutoSize = true }
-        };
-
-        inputPanel.Controls.Add(content);
-    }
-
-    private Control BuildSingleTextEntityForm(string labelText, Action<string> saveAction)
-    {
-        var panel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(15),
-            ColumnCount = 2
-        };
-
-        var valueTextBox = new TextBox { Width = 320 };
-        var saveButton = new Button { Text = "Сохранить", AutoSize = true };
-
-        AddRow(panel, labelText, valueTextBox, 0);
-        panel.Controls.Add(saveButton, 1, 1);
-
-        saveButton.Click += (_, _) =>
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(valueTextBox.Text))
-                {
-                    MessageBox.Show("Поле не должно быть пустым.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                saveAction(valueTextBox.Text.Trim());
-                valueTextBox.Clear();
-                LoadArticles();
-                MessageBox.Show("Запись добавлена.", "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        };
-
-        return panel;
-    }
-
-    private Control BuildAuthorForm()
-    {
-        var panel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(15),
-            ColumnCount = 2
-        };
-
-        var firstNameTextBox = new TextBox { Width = 250 };
-        var lastNameTextBox = new TextBox { Width = 250 };
-        var academicTitleComboBox = CreateLookupComboBox("AcademicTitle", "title");
-        var positionComboBox = CreateLookupComboBox("Position", "title");
-        var saveButton = new Button { Text = "Сохранить автора", AutoSize = true };
-
-        AddRow(panel, "Имя", firstNameTextBox, 0);
-        AddRow(panel, "Фамилия", lastNameTextBox, 1);
-        AddRow(panel, "Ученое звание", academicTitleComboBox, 2);
-        AddRow(panel, "Должность", positionComboBox, 3);
-        panel.Controls.Add(saveButton, 1, 4);
-
-        saveButton.Click += (_, _) =>
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(firstNameTextBox.Text) || string.IsNullOrWhiteSpace(lastNameTextBox.Text))
-                {
-                    MessageBox.Show("Заполните имя и фамилию.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                if (academicTitleComboBox.SelectedValue is null || positionComboBox.SelectedValue is null)
-                {
-                    MessageBox.Show("Выберите ученое звание и должность.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                DatabaseHelper.AddAuthor(
-                    firstNameTextBox.Text.Trim(),
-                    lastNameTextBox.Text.Trim(),
-                    Convert.ToInt32(academicTitleComboBox.SelectedValue),
-                    Convert.ToInt32(positionComboBox.SelectedValue));
-
-                LoadArticles();
-                MessageBox.Show("Автор добавлен.", "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        };
-
-        return panel;
-    }
-
-    private Control BuildArticleForm()
-    {
-        var panel = new TableLayoutPanel
-        {
-            Dock = DockStyle.Top,
-            AutoSize = true,
-            Padding = new Padding(15),
-            ColumnCount = 2
-        };
-
-        var titleTextBox = new TextBox { Width = 350 };
-        var publicationDatePicker = new DateTimePicker { Width = 180 };
-        var ratingUpDown = new NumericUpDown { Minimum = 0, Maximum = 100, Width = 120 };
-        var journalComboBox = CreateLookupComboBox("Journal", "name");
-        var authorsCheckedListBox = CreateLookupCheckedListBox("Author", "last_name || ' ' || first_name");
-        var fieldsCheckedListBox = CreateLookupCheckedListBox("ScienceField", "name");
-        var saveButton = new Button { Text = "Сохранить статью", AutoSize = true };
-
-        AddRow(panel, "Название статьи", titleTextBox, 0);
-        AddRow(panel, "Дата публикации", publicationDatePicker, 1);
-        AddRow(panel, "Рейтинг", ratingUpDown, 2);
-        AddRow(panel, "Журнал", journalComboBox, 3);
-        AddRow(panel, "Авторы", authorsCheckedListBox, 4);
-        AddRow(panel, "Научные области", fieldsCheckedListBox, 5);
-        panel.Controls.Add(saveButton, 1, 6);
-
-        saveButton.Click += (_, _) =>
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(titleTextBox.Text))
-                {
-                    MessageBox.Show("Введите название статьи.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                var authorIds = authorsCheckedListBox.CheckedItems.Cast<DataRowView>().Select(x => Convert.ToInt32(x["id"])).ToList();
-                var fieldIds = fieldsCheckedListBox.CheckedItems.Cast<DataRowView>().Select(x => Convert.ToInt32(x["id"])).ToList();
-
-                if (journalComboBox.SelectedValue is null || authorIds.Count == 0 || fieldIds.Count == 0)
-                {
-                    MessageBox.Show("Выберите журнал, хотя бы одного автора и хотя бы одну научную область.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                    return;
-                }
-
-                DatabaseHelper.AddArticle(
-                    titleTextBox.Text.Trim(),
-                    publicationDatePicker.Value.Date,
-                    (int)ratingUpDown.Value,
-                    Convert.ToInt32(journalComboBox.SelectedValue),
-                    authorIds,
-                    fieldIds);
-
-                LoadArticles();
-                MessageBox.Show("Статья добавлена.", "Готово", MessageBoxButtons.OK, MessageBoxIcon.Information);
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        };
-
-        return panel;
-    }
-
-    private ComboBox CreateLookupComboBox(string tableName, string displayColumn)
-    {
-        var comboBox = new ComboBox
-        {
-            Width = 280,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-
-        if (File.Exists(AppData.DatabasePath))
-        {
-            var table = DatabaseHelper.GetLookupTable(tableName, displayColumn);
-            comboBox.DataSource = table;
-            comboBox.DisplayMember = "name";
-            comboBox.ValueMember = "id";
-        }
-
-        return comboBox;
-    }
-
-    private CheckedListBox CreateLookupCheckedListBox(string tableName, string displayColumn)
-    {
-        var checkedListBox = new CheckedListBox
-        {
-            Width = 360,
-            Height = 120,
-            CheckOnClick = true
-        };
-
-        if (File.Exists(AppData.DatabasePath))
-        {
-            var table = DatabaseHelper.GetLookupTable(tableName, displayColumn);
-            checkedListBox.DataSource = table;
-            checkedListBox.DisplayMember = "name";
-            checkedListBox.ValueMember = "id";
-        }
-
-        return checkedListBox;
-    }
-
     private void LoadArticles()
     {
+        int min = (int)filterMinRatingUpDown.Value;
+        int max = (int)filterMaxRatingUpDown.Value;
+        if (min > max)
+        {
+            MessageBox.Show("Минимальный рейтинг больше максимального.");
+            return;
+        }
+
         try
         {
-            if (!File.Exists(AppData.DatabasePath))
-            {
-                articlesGridView.DataSource = null;
-                return;
-            }
-
-            var table = DatabaseHelper.GetArticles(
-                filterAuthorTextBox.Text.Trim(),
-                filterAcademicTitleTextBox.Text.Trim(),
-                (int)filterMinRatingUpDown.Value,
-                (int)filterMaxRatingUpDown.Value,
-                filterJournalTextBox.Text.Trim());
-
-            articlesGridView.DataSource = table;
-            if (articlesGridView.Columns.Contains("ID"))
-                articlesGridView.Columns["ID"].Visible = false;
+            articlesGridView.DataSource = DatabaseHelper.GetArticles(
+                filterAuthorTextBox.Text.Trim(), filterAcademicTitleTextBox.Text.Trim(),
+                min, max, filterJournalTextBox.Text.Trim());
+            articlesGridView.Columns[0].Visible = false;
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "Ошибка загрузки статей");
         }
     }
 
-    private void ExecuteQuery(Func<DataTable> queryAction)
+    private void EntityChanged(object? sender, EventArgs e)
     {
         try
         {
-            if (!File.Exists(AppData.DatabasePath))
-            {
-                MessageBox.Show("Сначала создайте базу данных.", "Внимание", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            queryGridView.DataSource = queryAction();
+            ShowFields();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show(ex.Message, "Ошибка загрузки справочника");
         }
     }
 
-    private static void AddRow(TableLayoutPanel panel, string labelText, Control control, int rowIndex)
+    private void ShowFields()
     {
-        panel.RowCount = rowIndex + 1;
-        if (panel.RowStyles.Count <= rowIndex)
-            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        panel.Controls.Add(new Label
+        for (int i = panel.Controls.Count - 1; i >= 0; i--)
         {
-            Text = labelText,
-            AutoSize = true,
-            Padding = new Padding(0, 8, 8, 0)
-        }, 0, rowIndex);
+            if (panel.Controls[i] is Label)
+                panel.Controls[i].Dispose();
+        }
+        panel.Controls.Clear();
+        panel.RowCount = 0;
+        panel.RowStyles.Clear();
+        string choice = Convert.ToString(entityComboBox.SelectedItem) ?? "";
+        if (choice == "Автор")
+        {
+            AddField("Имя", firstNameBox);
+            AddField("Фамилия", lastNameBox);
+            AddField("Ученое звание", degreeBox);
+            LoadList(degreeBox, "AcademicTitle");
+            AddField("Должность", positionBox);
+            LoadList(positionBox, "Position");
+        }
+        else if (choice == "Статья")
+        {
+            AddField("Название статьи", titleBox);
+            AddField("Дата публикации", dateBox);
+            AddField("Рейтинг", ratingBox);
+            AddField("Журнал", journalBox);
+            LoadList(journalBox, "Journal");
+            AddField("Авторы", authorsBox);
+            LoadCheckedList(authorsBox, "Author");
+            AddField("Научные области", fieldsBox);
+            LoadCheckedList(fieldsBox, "ScienceField");
+        }
+        else
+        {
+            valueBox.Clear();
+            AddField(choice, valueBox);
+        }
 
-        panel.Controls.Add(control, 1, rowIndex);
+        int lastRow = panel.RowCount;
+        panel.RowCount++;
+        panel.Controls.Add(saveButton, 1, lastRow);
+    }
+
+    private void AddField(string text, Control field)
+    {
+        Label label = new Label();
+        label.Text = text;
+        label.AutoSize = true;
+        label.Padding = new Padding(0, 6, 8, 0);
+        field.Width = 360;
+        int row = panel.RowCount;
+        panel.RowCount++;
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.Controls.Add(label, 0, row);
+        panel.Controls.Add(field, 1, row);
+    }
+
+    private void LoadList(ComboBox box, string table)
+    {
+        box.DropDownStyle = ComboBoxStyle.DropDownList;
+        box.DisplayMember = "name";
+        box.ValueMember = "id";
+        box.DataSource = DatabaseHelper.GetLookupTable(table);
+    }
+
+    private void LoadCheckedList(CheckedListBox box, string table)
+    {
+        box.Height = 125;
+        box.CheckOnClick = true;
+        box.DisplayMember = "name";
+        box.ValueMember = "id";
+        box.DataSource = DatabaseHelper.GetLookupTable(table);
+    }
+
+    private List<int> SelectedIds(CheckedListBox box)
+    {
+        List<int> ids = new List<int>();
+        foreach (DataRowView row in box.CheckedItems)
+            ids.Add(Convert.ToInt32(row["id"]));
+
+        return ids;
+    }
+
+    private void Save_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            string choice = Convert.ToString(entityComboBox.SelectedItem) ?? "";
+            if (choice == "Автор")
+            {
+                if (!SaveAuthor())
+                    return;
+            }
+            else if (choice == "Статья")
+            {
+                if (!SaveArticle())
+                    return;
+            }
+            else
+            {
+                string name = valueBox.Text.Trim();
+                if (name == "")
+                {
+                    MessageBox.Show("Не заполнено название.");
+                    return;
+                }
+
+                if (choice == "Журнал")
+                    DatabaseHelper.AddJournal(name);
+                else if (choice == "Научная область")
+                    DatabaseHelper.AddScienceField(name);
+                else if (choice == "Ученое звание")
+                    DatabaseHelper.AddAcademicTitle(name);
+                else if (choice == "Должность")
+                    DatabaseHelper.AddPosition(name);
+                valueBox.Clear();
+            }
+
+            LoadArticles();
+            MessageBox.Show("Запись сохранена.");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Ошибка сохранения");
+        }
+    }
+
+    private bool SaveAuthor()
+    {
+        string firstName = firstNameBox.Text.Trim();
+        string lastName = lastNameBox.Text.Trim();
+        if (firstName == "" || lastName == "" || degreeBox.Text.Trim() == "" || positionBox.Text.Trim() == "")
+        {
+            MessageBox.Show("Нужны имя, фамилия, ученое звание и должность.");
+            return false;
+        }
+
+        int degree = Convert.ToInt32(degreeBox.SelectedValue);
+        int position = Convert.ToInt32(positionBox.SelectedValue);
+        DatabaseHelper.AddAuthor(firstName, lastName, degree, position);
+        firstNameBox.Clear();
+        lastNameBox.Clear();
+        return true;
+    }
+
+    private bool SaveArticle()
+    {
+        string title = titleBox.Text.Trim();
+        List<int> authors = SelectedIds(authorsBox);
+        List<int> fields = SelectedIds(fieldsBox);
+        if (title == "" || journalBox.SelectedValue == null || authors.Count == 0 || fields.Count == 0)
+        {
+            MessageBox.Show("Нужны название, журнал, научная область и хотя бы один автор.");
+            return false;
+        }
+
+        int journal = Convert.ToInt32(journalBox.SelectedValue);
+        DatabaseHelper.AddArticle(title, dateBox.Value.Date, (int)ratingBox.Value, journal, authors, fields);
+        for (int i = 0; i < fieldsBox.Items.Count; i++)
+            fieldsBox.SetItemChecked(i, false);
+        titleBox.Clear();
+        for (int i = 0; i < authorsBox.Items.Count; i++)
+            authorsBox.SetItemChecked(i, false);
+        return true;
+    }
+
+    private void Query_Click(object? sender, EventArgs e)
+    {
+        string author = queryAuthorTextBox.Text.Trim();
+        string field = queryFieldTextBox.Text.Trim();
+        string journal = queryJournalTextBox.Text.Trim();
+        DateTime from = queryDateFromPicker.Value.Date;
+        DateTime to = queryDateToPicker.Value.Date;
+
+        if (sender != topArticlesButton && from > to)
+        {
+            MessageBox.Show("Дата начала периода позже даты окончания.");
+            return;
+        }
+        if ((sender == articlesByAuthorButton || sender == coauthorsButton) && author == "")
+        {
+            MessageBox.Show("Не указан автор.");
+            return;
+        }
+
+        try
+        {
+            DataTable result;
+            if (sender == articlesByAuthorButton)
+                result = DatabaseHelper.QueryArticlesByAuthorPeriod(author, from, to);
+            else if (sender == coauthorsButton)
+                result = DatabaseHelper.QueryCoauthorsByAuthorPeriod(author, from, to);
+            else if (sender == topArticlesButton)
+                result = DatabaseHelper.QueryTopArticlesByField(field, (int)topNUpDown.Value);
+            else
+                result = DatabaseHelper.QueryArticleCountByFieldJournalPeriod(field, journal, from, to);
+
+            queryGridView.DataSource = result;
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Ошибка запроса");
+        }
     }
 
     private static void ConfigureGrid(DataGridView grid)
@@ -374,10 +342,5 @@ public partial class MainForm : Form
         grid.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
         grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         grid.MultiSelect = false;
-    }
-
-    private void queryJournalTextBox_TextChanged(object sender, EventArgs e)
-    {
-
     }
 }

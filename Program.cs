@@ -1,7 +1,4 @@
-using System;
-using System.Windows.Forms;
-
-namespace ScientificArticlesDBAdmin;
+﻿namespace ScientificArticlesDBAdmin;
 
 internal static class Program
 {
@@ -9,6 +6,13 @@ internal static class Program
     static void Main()
     {
         ApplicationConfiguration.Initialize();
-        Application.Run(new MainForm());
+        try
+        {
+            Application.Run(new MainForm());
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(ex.Message, "Ошибка запуска");
+        }
     }
 }
